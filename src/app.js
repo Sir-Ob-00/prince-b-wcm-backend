@@ -10,6 +10,9 @@ import { authRouter } from './routes/auth.routes.js';
 import { propertiesRoutes } from './routes/properties.routes.js';
 import { galleryRoutes } from './routes/gallery.routes.js';
 import { faqsRoutes } from './routes/faqs.routes.js';
+import { servicesRoutes } from './routes/services.routes.js';
+import { createExchangeRatesRouter } from './routes/exchange-rates.routes.js';
+import { createExchangeRateService } from './services/exchange-rate.js';
 import { usersRouter } from './routes/users.routes.js';
 import { logsRouter } from './routes/logs.routes.js';
 import { mediaAdminRouter,mediaPublicRouter } from './routes/media.routes.js';
@@ -27,6 +30,9 @@ app.get('/api/v1/health', async (req,res) => {
   try { await pool.query('SELECT 1'); res.json({ status:'ok', database:'connected' }); }
   catch { res.status(503).json({ status:'unavailable', database:'unavailable' }); }
 });
+app.use('/api/v1/exchange-rates', createExchangeRatesRouter(
+  createExchangeRateService({ apiKey:config.currencyApiKey }),
+));
 const Store = pgSession(session);
 export const sessionStore = new Store({ pool, tableName:'sessions', createTableIfMissing:false });
 const sessionMiddleware = session({
@@ -38,9 +44,11 @@ app.use('/api/v1/admin', sessionMiddleware);
 app.use('/api/v1/properties', propertiesRoutes.publicRouter);
 app.use('/api/v1/gallery', galleryRoutes.publicRouter);
 app.use('/api/v1/faqs',faqsRoutes.publicRouter);
+app.use('/api/v1/services',servicesRoutes.publicRouter);
 app.use('/api/v1/admin/properties', propertiesRoutes.adminRouter);
 app.use('/api/v1/admin/gallery', galleryRoutes.adminRouter);
 app.use('/api/v1/admin/faqs',faqsRoutes.adminRouter);
+app.use('/api/v1/admin/services',servicesRoutes.adminRouter);
 app.use('/api/v1/admin/users',usersRouter);
 app.use('/api/v1/admin/logs',logsRouter);
 app.use('/api/v1/admin/media',mediaAdminRouter);
@@ -49,7 +57,11 @@ app.use('/api/v1/media',sessionMiddleware,mediaPublicRouter);
 app.get('/', (req,res) => res.json({ service:'Prince B WCM API', health:'/api/v1/health', admin:new URL('admin/index.html',config.siteUrl).href }));
 app.use((req,res) => res.status(404).json({ error:'Endpoint not found.' }));
 app.use((error,req,res,next) => {
-  if(error.name==='MulterError')return res.status(400).json({error:error.code==='LIMIT_FILE_SIZE'?'Each image must be 5 MB or smaller.':'Choose one image per upload, with no extra form fields.'});
+  if(error.name==='MulterError'){
+    const videoUpload=req.originalUrl.startsWith('/api/v1/admin/media/videos');
+    const message=error.code==='LIMIT_FILE_SIZE'?videoUpload?'Each video must be 50 MB or smaller.':'Each image must be 5 MB or smaller.':`Choose one ${videoUpload?'video':'image'} per upload, with no extra form fields.`;
+    return res.status(400).json({error:message});
+  }
   if (error instanceof ZodError) return res.status(400).json({ error:'Please correct the marked fields.', fields:error.issues.map(issue => ({field:issue.path.join('.'), message:issue.message})) });
   if (error.code === '23505') return res.status(409).json({ error:'That property slug already exists. Choose a unique slug.' });
   if (error.type === 'entity.parse.failed') return res.status(400).json({error:'Invalid JSON request.'});

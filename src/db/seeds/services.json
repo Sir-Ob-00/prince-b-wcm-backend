@@ -1,0 +1,58 @@
+[
+  {
+    "id": "property-valuation",
+    "title": "Property Valuation",
+    "description": "We provide professional property valuation services to help determine the estimated market value of land, houses and commercial properties. This supports informed decisions during sales, purchases and investment planning.",
+    "icon": "⚖",
+    "publication_status": "published",
+    "sort_order": 0
+  },
+  {
+    "id": "buying-and-selling",
+    "title": "Buying and Selling",
+    "description": "We assist clients who want to buy or sell properties. Our aim is to make the process easier through proper due diligence, market information and transaction support.",
+    "icon": "⌂",
+    "publication_status": "published",
+    "sort_order": 1
+  },
+  {
+    "id": "property-registration-and-permitting",
+    "title": "Property Registration and Permitting",
+    "description": "We assist clients with property documentation and the processes involved in registration and obtaining relevant permits, subject to applicable requirements.",
+    "icon": "▤",
+    "publication_status": "published",
+    "sort_order": 2
+  },
+  {
+    "id": "real-estate-investment-appraisal",
+    "title": "Real Estate Investment Appraisal",
+    "description": "We help clients assess property investment opportunities by considering costs, expected returns, risks and other factors that may influence investment decisions.",
+    "icon": "📊",
+    "publication_status": "published",
+    "sort_order": 3
+  },
+  {
+    "id": "real-estate-market-research",
+    "title": "Real Estate Market Research",
+    "description": "We provide property market information and research to help clients understand market conditions, property trends, demand and investment opportunities.",
+    "icon": "⌕",
+    "publication_status": "published",
+    "sort_order": 4
+  },
+  {
+    "id": "feasibility-studies",
+    "title": "Feasibility Studies",
+    "description": "We help evaluate proposed property developments by considering their practical, financial and market feasibility before major investment decisions are made.",
+    "icon": "▥",
+    "publication_status": "published",
+    "sort_order": 5
+  },
+  {
+    "id": "mortgage-brokerage",
+    "title": "Mortgage Brokerage",
+    "description": "We help clients understand available mortgage financing options and connect with relevant financing providers for their property needs.",
+    "icon": "▣",
+    "publication_status": "published",
+    "sort_order": 6
+  }
+]

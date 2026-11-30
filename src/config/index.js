@@ -3,6 +3,7 @@ export const config = {
   port: Number(process.env.PORT || 3000),
   databaseUrl: process.env.DATABASE_URL,
   secret: process.env.SESSION_SECRET,
+  currencyApiKey: process.env.CURRENCYAPI_KEY,
   siteUrl: process.env.PUBLIC_SITE_URL || 'https://jaydeladem.github.io/prince-b-realty-consult/',
   apiUrl: process.env.PUBLIC_API_URL || (process.env.NODE_ENV === 'production' ? '' : `http://127.0.0.1:${process.env.PORT || 3000}`),
   corsOrigins: (process.env.CORS_ORIGINS || 'https://jaydeladem.github.io,http://127.0.0.1:8765,http://127.0.0.1:5500').split(',').map(s => s.trim()).filter(Boolean),

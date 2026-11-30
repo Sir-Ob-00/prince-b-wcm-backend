@@ -5,13 +5,15 @@ import { validateContent } from './validation.js';
 import { writeAudit } from './audit.js';
 
 function table(kind) {
-  if (!['properties','gallery','faqs'].includes(kind)) throw new Error('Invalid content type');
+  if (!['properties','gallery','faqs','services'].includes(kind)) throw new Error('Invalid content type');
   return kind;
 }
 export function serialize(kind, row) {
   const result = { ...row.data, id: row.id, publication_status: row.publication_status, sort_order: row.sort_order, created_at: row.created_at, updated_at: row.updated_at };
   if (kind === 'properties') {
     result.slug = row.slug;
+    result.listing_type ??= 'sale';
+    result.videos ??= [];
     result.url = new URL('property-details.html?id=' + encodeURIComponent(row.slug), config.siteUrl).href;
   }
   return result;

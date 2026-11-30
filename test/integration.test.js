@@ -26,7 +26,7 @@ const { id: seedId, ...propertyInput } = property;
 const galleryInput={title:'Test gallery',caption:'Caption',alt:'Accessible image description',image_url:propertyInput.images[0],publication_status:'draft',sort_order:20};
 before(async()=>{
   await migrate(); await migrate();
-  await pool.query('TRUNCATE properties,gallery,faqs,faq_seed_records,media,audit_logs,staff,sessions');
+  await pool.query('TRUNCATE properties,gallery,faqs,services,faq_seed_records,media,audit_logs,staff,sessions');
   await seed(); await seed();
   await pool.query('INSERT INTO staff(id,email,password_hash) VALUES($1,$2,$3)',[randomUUID(),email,await hashPassword(password)]);
   await pool.query("INSERT INTO staff(id,name,email,password_hash,role) VALUES($1,'Owner',$2,$3,'super_admin')",[randomUUID(),'owner@example.test',await hashPassword(password)]);
@@ -42,6 +42,7 @@ async function staff() {
   const login=await agent.post('/api/v1/auth/sign-in').set('X-CSRF-Token',state.body.csrfToken).send({email,password}).expect(200);
   return {agent,token:login.body.csrfToken};
 }
+function parseBuffer(response,callback){const chunks=[];response.on('data',chunk=>chunks.push(chunk));response.on('end',()=>callback(null,Buffer.concat(chunks)));}
 let ownerSession;
 async function owner(){
   if(ownerSession)return ownerSession;
@@ -54,11 +55,16 @@ test('health, migrated content, ordering, idempotent seed and CORS',async()=>{
   await request(app).get('/api/v1/health').expect(200);
   const props=(await request(app).get('/api/v1/properties').expect(200)).body;
   assert.deepEqual(props.map(p=>p.id),['house-1','apartment-1','land-1']);
+  assert(props.every(property=>property.listing_type==='sale'));
+  assert.deepEqual(props[0].videos,[]);
   assert.equal(props[0].price,'GHS 850,000'); assert.equal(props[0].price_ghs,850000);
   assert.match(props[0].url,/property-details.html\?id=house-1$/);
   assert.match(props[0].images[0],/^https:\/\/jaydeladem.github.io\/prince-b-realty-consult\/images\//);
   const gallery=(await request(app).get('/api/v1/gallery').expect(200)).body;
   assert.equal(gallery.length,6); assert.equal(gallery[0].alt,'Modern residential house'); assert.equal(gallery[5].title,'Property Inspection');
+  const services=(await request(app).get('/api/v1/services').expect(200)).body;
+  assert.equal(services.length,7); assert.equal(services[0].title,'Property Valuation'); assert.equal(services[0].icon,'⚖');
+  assert.deepEqual(services.map(service=>service.id),['property-valuation','buying-and-selling','property-registration-and-permitting','real-estate-investment-appraisal','real-estate-market-research','feasibility-studies','mortgage-brokerage']);
   for(const origin of ['https://jaydeladem.github.io','http://127.0.0.1:8765','http://127.0.0.1:5500']) {
     const result=await request(app).get('/api/v1/properties').set('Origin',origin).expect(200);
     assert.equal(result.headers['access-control-allow-origin'],origin); assert.equal(result.headers['access-control-allow-credentials'],'true');
@@ -67,8 +73,30 @@ test('health, migrated content, ordering, idempotent seed and CORS',async()=>{
   assert.equal(denied.headers['access-control-allow-origin'],undefined);
 });
 
+test('public properties provide the complete SEO contract without private admin data or pagination',async()=>{
+  const items=(await request(app).get('/api/v1/properties').expect(200)).body;
+  assert(Array.isArray(items));
+  const allowedKeys=[...Object.keys(propertyInput),'id','created_at','updated_at','url','videos'].sort();
+  for(const item of items){
+    assert.deepEqual(Object.keys(item).sort(),allowedKeys);
+    assert.equal(item.publication_status,'published');
+    for(const field of ['title','slug','description','location','display_location','property_type'])assert.equal(typeof item[field],'string');
+    assert(item.images.length>0);assert.match(item.images[0],/^https:\/\//);
+    assert(Number.isFinite(Date.parse(item.updated_at)));
+    const detail=(await request(app).get('/api/v1/properties/'+encodeURIComponent(item.slug)).expect(200)).body;
+    assert.deepEqual(detail,item);
+  }
+  // No page/limit contract: a plain unfiltered GET is the full published collection.
+  const withPagination=(await request(app).get('/api/v1/properties?page=2&limit=1').expect(200)).body;
+  assert.deepEqual(withPagination,items);
+  const attempt=(await request(app).get('/api/v1/properties?admin=true&publication_status=draft').expect(200)).body;
+  assert.deepEqual(attempt,items);
+  const missing=await request(app).get('/api/v1/properties/no-such-property-slug').expect(404);
+  assert.deepEqual(missing.body,{error:'Content not found.'});
+});
+
 test('every admin content method rejects anonymous callers; sign-in and CSRF protected',async()=>{
-  for(const kind of ['properties','gallery']) for(const [method,path] of [['get',''],['post',''],['get','/house-1'],['patch','/house-1'],['delete','/house-1']]) await request(app)[method]('/api/v1/admin/'+kind+path).send({}).expect(401);
+  for(const kind of ['properties','gallery','services']) for(const [method,path] of [['get',''],['post',''],['get','/house-1'],['patch','/house-1'],['delete','/house-1']]) await request(app)[method]('/api/v1/admin/'+kind+path).send({}).expect(401);
   await request(app).post('/api/v1/auth/sign-in').send({email,password}).expect(403);
   const {agent,token}=await staff();
   const state=await agent.get('/api/v1/auth/session').expect(200); assert.equal(state.body.user.email,email);
@@ -80,9 +108,11 @@ test('every admin content method rejects anonymous callers; sign-in and CSRF pro
 
 test('property and gallery create/edit/publish/unpublish/delete; stable slugs and validation',async()=>{
   const {agent,token}=await staff();
-  for(const kind of ['properties','gallery']) {
-    const input=kind==='properties'?{...propertyInput,slug:'test-property',publication_status:'draft'}:galleryInput;
+  for(const kind of ['properties','gallery','services']) {
+    const input=kind==='properties'?{...propertyInput,slug:'test-property',listing_type:'rent',publication_status:'draft'}:kind==='services'?{title:'Property management',description:'Professional management for homes and investment properties.',icon:'⌂',publication_status:'draft',sort_order:25}:galleryInput;
+    if(kind==='properties')await agent.post('/api/v1/admin/properties').set('X-CSRF-Token',token).send({...input,listing_type:'lease'}).expect(400);
     const created=(await agent.post('/api/v1/admin/'+kind).set('X-CSRF-Token',token).send(input).expect(201)).body;
+    if(kind==='properties')assert.equal(created.listing_type,'rent');
     const path='/api/v1/admin/'+kind+'/'+created.id;
     assert(!(await request(app).get('/api/v1/'+kind)).body.some(p=>p.id===created.id));
     if(kind==='properties') await request(app).get('/api/v1/properties/test-property').expect(404);
@@ -90,12 +120,15 @@ test('property and gallery create/edit/publish/unpublish/delete; stable slugs an
     await agent.patch(path).set('X-CSRF-Token',token).send({title:'Edited title',publication_status:'published'}).expect(200);
     const publicItems=(await request(app).get('/api/v1/'+kind)).body; assert.equal(publicItems.find(p=>p.id===created.id).title,'Edited title');
     if(kind==='properties') {
-      await request(app).get('/api/v1/properties/test-property').expect(200);
+      const detail=(await request(app).get('/api/v1/properties/test-property').expect(200)).body;
+      assert.equal(detail.title,'Edited title');assert.equal(detail.slug,'test-property');
+      assert(Date.parse(detail.updated_at)>=Date.parse(created.updated_at));
       await agent.patch(path).set('X-CSRF-Token',token).send({slug:'changed-link'}).expect(400);
       await agent.patch(path).set('X-CSRF-Token',token).send({images:['javascript:alert(1)']}).expect(400);
     }
     await agent.patch(path).set('X-CSRF-Token',token).send({publication_status:'draft'}).expect(200);
     assert(!(await request(app).get('/api/v1/'+kind)).body.some(p=>p.id===created.id));
+    if(kind==='properties')await request(app).get('/api/v1/properties/test-property').expect(404);
     await agent.delete(path).set('X-CSRF-Token',token).expect(204); await agent.get(path).expect(404);
   }
 });
@@ -110,6 +143,7 @@ test('roles gate every user/log operation, while admins retain content and uploa
   }
   await regular.agent.get('/api/v1/admin/properties').expect(200);
   await regular.agent.get('/api/v1/admin/gallery').expect(200);
+  await regular.agent.get('/api/v1/admin/services').expect(200);
   const sample=await sharp({create:{width:10,height:10,channels:3,background:'#123b32'}}).png().toBuffer();
   await regular.agent.post('/api/v1/admin/media').set('X-CSRF-Token',regular.token).attach('image',sample,'admin-upload.png').expect(201);
   const users=(await superAdmin.agent.get('/api/v1/admin/users')).body;
@@ -160,6 +194,33 @@ test('image uploads validate bytes and size, persist in PostgreSQL, and follow p
   await request(app).get(path).expect(200);
   await agent.delete('/api/v1/admin/gallery/'+gallery.id).set('X-CSRF-Token',token).expect(204);await agent.delete('/api/v1/admin/properties/'+created.id).set('X-CSRF-Token',token).expect(204);await request(app).get(path).expect(404);
   const logs=(await agent.get('/api/v1/admin/logs?q='+result.id)).body;assert(logs.items.some(log=>log.action==='media.uploaded'));
+});
+
+test('property videos validate uploads, stream byte ranges and follow publication visibility',async()=>{
+  const {agent,token}=await owner(),video=Buffer.alloc(64);
+  video.write('ftyp',4,'ascii');video.write('isom',8,'ascii');
+  const webm=Buffer.from([0x1a,0x45,0xdf,0xa3,0x93,0x42]);
+  await request(app).post('/api/v1/admin/media/videos').attach('video',video,'tour.mp4').expect(401);
+  await agent.post('/api/v1/admin/media/videos').attach('video',video,'tour.mp4').expect(403);
+  await agent.post('/api/v1/admin/media/videos').set('X-CSRF-Token',token).attach('video',Buffer.from('<svg onload=alert(1)></svg>'),'tour.mp4').expect(400);
+  const uploaded=(await agent.post('/api/v1/admin/media/videos').set('X-CSRF-Token',token).attach('video',video,'tour.mp4').expect(201)).body;
+  assert.equal(uploaded.content_type,'video/mp4');
+  assert.equal((await pool.query('SELECT content_type,width,height FROM media WHERE id=$1',[uploaded.id])).rows[0].width,null);
+  const uploadedWebm=(await agent.post('/api/v1/admin/media/videos').set('X-CSRF-Token',token).attach('video',webm,'tour.webm').expect(201)).body;
+  assert.equal(uploadedWebm.content_type,'video/webm');
+  const mediaPath=new URL(uploaded.url).pathname,webmPath=new URL(uploadedWebm.url).pathname;
+  await request(app).get(mediaPath).expect(404);
+  await agent.post('/api/v1/admin/properties').set('X-CSRF-Token',token).send({...propertyInput,slug:'too-many-property-videos',videos:Array(6).fill(uploaded.url)}).expect(400);
+  const property=(await agent.post('/api/v1/admin/properties').set('X-CSRF-Token',token).send({...propertyInput,slug:'video-property',videos:[uploaded.url,uploadedWebm.url],publication_status:'published'}).expect(201)).body;
+  assert.deepEqual(property.videos,[uploaded.url,uploadedWebm.url]);
+  const range=await request(app).get(mediaPath).set('Range','bytes=0-7').buffer(true).parse(parseBuffer).expect(206);
+  assert.equal(range.headers['content-type'],'video/mp4');assert.equal(range.headers['content-range'],`bytes 0-7/${video.length}`);assert.equal(range.headers['accept-ranges'],'bytes');assert.deepEqual(range.body,video.subarray(0,8));
+  await request(app).get(webmPath).expect(200).expect('Content-Type',/video\/webm/);
+  await request(app).get(mediaPath).set('Range','bytes=100-120').expect(416);
+  await agent.patch('/api/v1/admin/properties/'+property.id).set('X-CSRF-Token',token).send({publication_status:'draft'}).expect(200);
+  await request(app).get(mediaPath).expect(404);await request(app).get(webmPath).expect(404);
+  await agent.delete('/api/v1/admin/properties/'+property.id).set('X-CSRF-Token',token).expect(204);
+  const logs=(await agent.get('/api/v1/admin/logs?q='+uploaded.id)).body;assert(logs.items.some(log=>log.action==='media.uploaded'));
 });
 
 test('login abuse is rate-limited and log filtering/pagination stays read-only',async()=>{

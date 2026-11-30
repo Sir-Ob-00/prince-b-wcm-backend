@@ -8,13 +8,13 @@ export async function seed() {
   try {
     await client.query('BEGIN');
     await client.query('SELECT pg_advisory_xact_lock(729317)');
-    for (const kind of ['properties','gallery']) {
+    for (const kind of ['properties','gallery','services']) {
       const records = JSON.parse(await readFile(new URL(`./seeds/${kind}.json`, import.meta.url), 'utf8'));
       for (const { id, ...input } of records) {
         const data = validateContent(kind, input);
         // Insert only: rerunning never overwrites staff edits, publication or ordering.
         if (kind === 'properties') await client.query('INSERT INTO properties(id,slug,publication_status,sort_order,data) VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING', [id,data.slug,data.publication_status,data.sort_order,data]);
-        else await client.query('INSERT INTO gallery(id,publication_status,sort_order,data) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING', [id,data.publication_status,data.sort_order,data]);
+        else await client.query(`INSERT INTO ${kind}(id,publication_status,sort_order,data) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING`, [id,data.publication_status,data.sort_order,data]);
       }
     }
     await seedFaqsInTransaction(client);
