@@ -1,4 +1,4 @@
-﻿import { test } from 'node:test';
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
 import request from 'supertest';
@@ -35,3 +35,27 @@ test('token and Gmail failures never report success',async()=>{
  }
 });
 
+
+test('503 logs identify configuration, OAuth and Gmail stages without sensitive payloads',async()=>{
+ const credentials={clientId:'private-client',clientSecret:'private-secret',refreshToken:'private-refresh',from:'sender@gmail.com'};
+ const response=(status,body)=>({ok:status===200,status,json:async()=>body});
+ const cases=[
+  {options:{...credentials,refreshToken:''},expected:{stage:'configuration',missingVariables:['GOOGLE_REFRESH_TOKEN']}},
+  {options:{...credentials,from:'bad sender'},expected:{stage:'configuration',reason:'invalid_GMAIL_FROM'}},
+  {fetch:async()=>response(400,{error:'invalid_grant',error_description:'private-secret visitor@example.com'}),expected:{stage:'oauth_token_refresh',httpStatus:400,googleError:'invalid_grant'}},
+  {fetch:async(url)=>url.includes('/token')?response(200,{access_token:'private-access',expires_in:3600}):response(403,{error:{code:403,status:'PERMISSION_DENIED',message:valid.message,errors:[{reason:'insufficientPermissions'}]}}),expected:{stage:'gmail_api_send',httpStatus:403,googleCode:403,googleError:'PERMISSION_DENIED',googleReason:'insufficientPermissions'}},
+  {fetch:async()=>{throw new DOMException('private-secret','TimeoutError');},expected:{stage:'oauth_token_refresh',reason:'timeout'}},
+  {fetch:async(url)=>{if(url.includes('/token'))return response(200,{access_token:'private-access',expires_in:3600});throw new Error('private-refresh');},expected:{stage:'gmail_api_send',reason:'request_failed'}},
+  {fetch:async()=>({ok:false,status:502,json:async()=>{throw new Error('private payload');}}),expected:{stage:'oauth_token_refresh',reason:'invalid_response',httpStatus:502}},
+  {fetch:async()=>response(400,{error:'private-secret',error_description:valid.message}),expected:{stage:'oauth_token_refresh',httpStatus:400}},
+ ];
+ for(const c of cases){
+  const logs=[];
+  const sender=createGmailSender({...credentials,...c.options,fetchImpl:c.fetch||(async()=>{throw new Error('Configuration should prevent HTTP');})});
+  const a=app(sender,{logger:{error:(...args)=>logs.push(args)}});
+  await request(a).post('/contact').send(valid).expect(503,{error:'Unable to send your message. Please try again.'});
+  assert.deepEqual(logs,[['Contact submission failed',c.expected]]);
+  const serialized=JSON.stringify(logs);
+  for(const secret of [...Object.values(credentials),...Object.values(valid),'private-access']) assert(!serialized.includes(secret));
+ }
+});

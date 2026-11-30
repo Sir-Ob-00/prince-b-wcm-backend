@@ -306,3 +306,34 @@ reset, invalid email and provider failure with retained input). These are jsdom
 checks, not rendered mobile/desktop browser checks; visual layout, on-device
 interaction and deployed end-to-end delivery remain unverified. Backend contact
 and exchange-rate tests passed (9 tests). Database-dependent suites were not run.
+
+
+### Diagnosing contact 503 responses
+
+The contact route has one 503 response, used when its sender throws. Health only
+checks PostgreSQL, not Google credentials or Gmail availability. Before returning
+503, the route now writes `Contact submission failed` to stderr with a stage:
+
+- `configuration`: missing variable names or `invalid_GMAIL_FROM` (no values).
+- `oauth_token_refresh`: token HTTP/network/timeout/response failure.
+- `gmail_api_send`: Gmail HTTP/network/timeout/response failure.
+
+Google HTTP status, numeric error code and recognized symbolic error codes/reasons
+are included when available. Raw Google messages, error descriptions, tokens,
+mailbox addresses, visitor data and MIME contents are excluded. Unknown symbolic
+codes are omitted. There are no automatic send retries.
+
+The exact backend variables remain `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`,
+`GOOGLE_REFRESH_TOKEN`, `GMAIL_FROM`. They are read when the app starts, so save
+Render environment changes and redeploy/restart. No alternative Gmail variable
+names are read. The refresh token must belong to this OAuth client and the Google
+mailbox specified by GMAIL_FROM with gmail.send permission.
+
+Deploy this change, then submit one valid enquiry from the deployed contact page.
+For failure, inspect Render logs at that time for `Contact submission failed` and
+its stage/code: missing configuration identifies the variable; `invalid_client`
+points to OAuth client credentials; `invalid_grant` requires checking/re-authorizing
+the refresh grant; a Gmail permission error requires checking scope, API enablement
+and sender authorization. For success expect HTTP 200 `{success:true}`, then check
+the actual info@princebrealty.com inbox/spam and Reply-To. A 200 means Google
+accepted the request; inbox delivery remains a separate check.
