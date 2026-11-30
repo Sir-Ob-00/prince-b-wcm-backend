@@ -224,3 +224,85 @@ in the website repository and no longer require this backend folder alongside it
 HTTP tests cannot prove browser cookie acceptance. After deployment, sign in from
 the GitHub Pages UI, refresh, publish and edit a test item, verify public refresh,
 unpublish/delete it, and sign out in the browsers staff actually use.
+
+## Direct contact email (Google OAuth / Render)
+
+`POST /api/v1/contact` accepts JSON `{name, phone, email, message}`. All fields
+are required and trimmed: name 100, phone 40, email 254, message 5000 characters.
+Names/emails reject header control characters; phone requires at least seven digits.
+Unknown fields are rejected. The fixed recipient is `info@princebrealty.com`;
+visitor email is Reply-To, never From. A 200 `{success:true}` means Gmail accepted
+the request, not proof of inbox delivery. Validation returns 400, rate limiting
+429 (Retry-After header), and configuration/provider failures 503. No visitor or
+Google credential/provider error payloads are logged by this integration.
+
+Each IP may make five attempts per 15 minutes, including invalid/failed attempts.
+The limiter is in memory per process and resets on restart. Keep one Render
+instance or replace it with a shared limiter before scaling horizontally. Render
+uses the existing one-proxy trust setting; verify client IP forwarding when changing
+hosting/proxies. The existing CORS allowlist already includes the deployed website
+origin `https://jaydeladem.github.io` (no repository path). Contact requests omit
+cookies and do not require a staff session. Origin checks are not bot protection.
+
+### Authorize the sender once
+
+1. Choose a Google mailbox with Gmail enabled. Use that exact address for GMAIL_FROM;
+   do not use the visitor address or an unconfigured alias.
+2. In Google Cloud create/select a project and enable Gmail API. Configure Google
+   Auth Platform consent branding/audience and request only
+   `https://www.googleapis.com/auth/gmail.send` in Data Access. For a Workspace-only
+   deployment use Internal where eligible. For External, add the sender as a test
+   user during setup, then complete production publishing/verification requirements
+   that Google presents. External Testing Gmail refresh tokens expire after seven
+   days, so Testing is unsuitable for unattended production sending.
+3. Create a Web application OAuth client. For a one-time setup using Google's
+   [OAuth Playground](https://developers.google.com/oauthplayground/), register
+   `https://developers.google.com/oauthplayground` as its authorized redirect URI.
+4. In Playground settings select **Use your own OAuth credentials**, enter this
+   client's ID/secret, set access type **Offline** and consent prompt **Consent**.
+   Enter only `https://www.googleapis.com/auth/gmail.send` as the scope. Authorize
+   while signed in as the chosen sender; exchange the authorization code for tokens.
+   Copy the refresh token directly into Render's secret environment settings.
+   Do not paste tokens into chat, source files, screenshots, tickets or logs.
+   If no refresh token is returned, revoke the prior app grant and authorize again
+   with offline access and consent. Remove the Playground redirect after setup if
+   it will no longer be used. Keep the same OAuth client active.
+5. In the existing Render backend service set `GOOGLE_CLIENT_ID`,
+   `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN`, and `GMAIL_FROM`. Placeholders
+   are in `.env.example`; real values belong only in Render/private local env.
+   Save/redeploy the backend (`npm ci`, `npm start`), then deploy the website.
+   No database migration or SMTP configuration is needed.
+
+The backend exchanges the refresh token over HTTPS at Google's token endpoint,
+caches access tokens until one minute before expiry, and sends a UTF-8 MIME
+message through `users/me/messages/send`. Requests have timeouts. A failed send
+is not automatically replayed because an ambiguous timeout can already have sent
+mail. A 401 invalidates the cached token for the next visitor retry. Revoked tokens
+or sender password/security changes can require repeating authorization.
+
+Google references: [sending](https://developers.google.com/workspace/gmail/api/guides/sending),
+[offline authorization](https://developers.google.com/identity/protocols/oauth2/web-server),
+[scope](https://developers.google.com/workspace/gmail/api/auth/scopes),
+[token lifetime](https://developers.google.com/identity/protocols/oauth2).
+
+### Contact verification
+
+Run `node --test test/contact.test.js` without a database. Provider requests are
+mocked; tests cover validation, origin rejection, quota, MIME/recipient/Reply-To,
+token reuse and Google token/send failures. Run the website's `npm test` too.
+After deployment, submit a uniquely identified enquiry from mobile and desktop,
+confirm pending/disabled state, success and reset, then check the actual
+info@princebrealty.com inbox/spam and reply to confirm Reply-To. Exercise a
+controlled provider failure in staging and confirm retained values and retry.
+Do not deliberately invalidate production credentials to test failure.
+
+Actual inbox delivery has **not been verified** in this implementation session;
+Google authorization, Render secret configuration and deployed smoke checks remain
+operator steps. Gmail acceptance and inbox delivery must be recorded separately.
+
+Verification in this change: all 20 website tests passed, including contact DOM
+flows with 390px and 1440px window widths (pending, duplicate prevention, success,
+reset, invalid email and provider failure with retained input). These are jsdom
+checks, not rendered mobile/desktop browser checks; visual layout, on-device
+interaction and deployed end-to-end delivery remain unverified. Backend contact
+and exchange-rate tests passed (9 tests). Database-dependent suites were not run.

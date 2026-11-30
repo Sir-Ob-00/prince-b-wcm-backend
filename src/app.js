@@ -1,3 +1,5 @@
+import { createContactRouter } from './routes/contact.routes.js';
+import { createGmailSender } from './services/contact.js';
 import express from 'express';
 import helmet from 'helmet';
 import cors from 'cors';
@@ -33,6 +35,10 @@ app.get('/api/v1/health', async (req,res) => {
 app.use('/api/v1/exchange-rates', createExchangeRatesRouter(
   createExchangeRateService({ apiKey:config.currencyApiKey }),
 ));
+app.use('/api/v1/contact', createContactRouter(createGmailSender({
+  clientId:process.env.GOOGLE_CLIENT_ID, clientSecret:process.env.GOOGLE_CLIENT_SECRET,
+  refreshToken:process.env.GOOGLE_REFRESH_TOKEN, from:process.env.GMAIL_FROM,
+}), {origins:config.corsOrigins}));
 const Store = pgSession(session);
 export const sessionStore = new Store({ pool, tableName:'sessions', createTableIfMissing:false });
 const sessionMiddleware = session({
