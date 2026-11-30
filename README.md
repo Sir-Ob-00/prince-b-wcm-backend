@@ -230,7 +230,7 @@ unpublish/delete it, and sign out in the browsers staff actually use.
 `POST /api/v1/contact` accepts JSON `{name, phone, email, message}`. All fields
 are required and trimmed: name 100, phone 40, email 254, message 5000 characters.
 Names/emails reject header control characters; phone requires at least seven digits.
-Unknown fields are rejected. The fixed recipient is `info@princebrealty.com`;
+Unknown fields are rejected. The recipient comes only from backend `CONTACT_EMAIL_TO` (required; no fallback);
 visitor email is Reply-To, never From. A 200 `{success:true}` means Gmail accepted
 the request, not proof of inbox delivery. Validation returns 400, rate limiting
 429 (Retry-After header), and configuration/provider failures 503. No visitor or
@@ -268,7 +268,9 @@ cookies and do not require a staff session. Origin checks are not bot protection
    with offline access and consent. Remove the Playground redirect after setup if
    it will no longer be used. Keep the same OAuth client active.
 5. In the existing Render backend service set `GOOGLE_CLIENT_ID`,
-   `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN`, and `GMAIL_FROM`. Placeholders
+   `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN`, `GMAIL_FROM`, and
+   `CONTACT_EMAIL_TO=princebrealty@gmail.com`. Keep GMAIL_FROM as the authorized
+   dedicated sender mailbox. Placeholders
    are in `.env.example`; real values belong only in Render/private local env.
    Save/redeploy the backend (`npm ci`, `npm start`), then deploy the website.
    No database migration or SMTP configuration is needed.
@@ -292,7 +294,7 @@ mocked; tests cover validation, origin rejection, quota, MIME/recipient/Reply-To
 token reuse and Google token/send failures. Run the website's `npm test` too.
 After deployment, submit a uniquely identified enquiry from mobile and desktop,
 confirm pending/disabled state, success and reset, then check the actual
-info@princebrealty.com inbox/spam and reply to confirm Reply-To. Exercise a
+princebrealty@gmail.com inbox/spam and reply to confirm Reply-To. Exercise a
 controlled provider failure in staging and confirm retained values and retry.
 Do not deliberately invalidate production credentials to test failure.
 
@@ -314,7 +316,7 @@ The contact route has one 503 response, used when its sender throws. Health only
 checks PostgreSQL, not Google credentials or Gmail availability. Before returning
 503, the route now writes `Contact submission failed` to stderr with a stage:
 
-- `configuration`: missing variable names or `invalid_GMAIL_FROM` (no values).
+- `configuration`: missing variable names or `invalid_GMAIL_FROM` / `invalid_CONTACT_EMAIL_TO` (no values).
 - `oauth_token_refresh`: token HTTP/network/timeout/response failure.
 - `gmail_api_send`: Gmail HTTP/network/timeout/response failure.
 
@@ -324,7 +326,7 @@ mailbox addresses, visitor data and MIME contents are excluded. Unknown symbolic
 codes are omitted. There are no automatic send retries.
 
 The exact backend variables remain `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`,
-`GOOGLE_REFRESH_TOKEN`, `GMAIL_FROM`. They are read when the app starts, so save
+`GOOGLE_REFRESH_TOKEN`, `GMAIL_FROM`, and `CONTACT_EMAIL_TO`. They are read when the app starts, so save
 Render environment changes and redeploy/restart. No alternative Gmail variable
 names are read. The refresh token must belong to this OAuth client and the Google
 mailbox specified by GMAIL_FROM with gmail.send permission.
@@ -335,5 +337,21 @@ its stage/code: missing configuration identifies the variable; `invalid_client`
 points to OAuth client credentials; `invalid_grant` requires checking/re-authorizing
 the refresh grant; a Gmail permission error requires checking scope, API enablement
 and sender authorization. For success expect HTTP 200 `{success:true}`, then check
-the actual info@princebrealty.com inbox/spam and Reply-To. A 200 means Google
+the actual princebrealty@gmail.com inbox/spam and Reply-To. A 200 means Google
 accepted the request; inbox delivery remains a separate check.
+
+
+### Contact recipient on Render
+
+On the `prince-b-wcm-backend` Render service set
+`CONTACT_EMAIL_TO=princebrealty@gmail.com`, then save and redeploy/restart.
+Keep the existing GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_REFRESH_TOKEN
+and dedicated GMAIL_FROM unchanged. CONTACT_EMAIL_TO supplies the To header;
+GMAIL_FROM supplies From and the validated visitor email supplies Reply-To.
+The request body cannot override the recipient. There is no legacy inbox fallback.
+Missing, blank or invalid recipient configuration prevents any Google request,
+logs the configuration issue without its value, and returns the existing 503 JSON
+`{"error":"Unable to send your message. Please try again."}`.
+Submit one enquiry after deployment, confirm HTTP 200, and check the new inbox
+and Reply-To. Local tests inspect mocked outgoing MIME; actual inbox delivery
+requires this deployed check.

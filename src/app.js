@@ -38,6 +38,7 @@ app.use('/api/v1/exchange-rates', createExchangeRatesRouter(
 app.use('/api/v1/contact', createContactRouter(createGmailSender({
   clientId:process.env.GOOGLE_CLIENT_ID, clientSecret:process.env.GOOGLE_CLIENT_SECRET,
   refreshToken:process.env.GOOGLE_REFRESH_TOKEN, from:process.env.GMAIL_FROM,
+  to:process.env.CONTACT_EMAIL_TO,
 }), {origins:config.corsOrigins}));
 const Store = pgSession(session);
 export const sessionStore = new Store({ pool, tableName:'sessions', createTableIfMissing:false });

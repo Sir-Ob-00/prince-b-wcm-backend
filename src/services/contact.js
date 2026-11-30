@@ -48,7 +48,7 @@ async function atStage(stage, operation) {
   }
 }
 
-export function createGmailSender({ clientId, clientSecret, refreshToken, from, fetchImpl = fetch, now = Date.now }) {
+export function createGmailSender({ clientId, clientSecret, refreshToken, from, to, fetchImpl = fetch, now = Date.now }) {
   let token, expires = 0, refreshing;
   async function accessToken() {
     if (token && now() < expires) return token;
@@ -68,13 +68,14 @@ export function createGmailSender({ clientId, clientSecret, refreshToken, from, 
   }
   return async function send(inquiry) {
     const missing = Object.entries({GOOGLE_CLIENT_ID:clientId, GOOGLE_CLIENT_SECRET:clientSecret,
-      GOOGLE_REFRESH_TOKEN:refreshToken, GMAIL_FROM:from})
+      GOOGLE_REFRESH_TOKEN:refreshToken, GMAIL_FROM:from, CONTACT_EMAIL_TO:to})
       .filter(([, value]) => typeof value !== 'string' || !value.trim()).map(([key]) => key);
     if (missing.length) throw new ContactSendError('configuration', {missingVariables:missing});
     if (!z.email().safeParse(from).success) throw new ContactSendError('configuration', {reason:'invalid_GMAIL_FROM'});
+    if (!z.email().safeParse(to).success) throw new ContactSendError('configuration', {reason:'invalid_CONTACT_EMAIL_TO'});
     const body = `Name: ${inquiry.name}\nPhone: ${inquiry.phone}\nEmail: ${inquiry.email}\n\nMessage:\n${inquiry.message}`;
     const mime = [
-      `From: ${from}`, 'To: info@princebrealty.com', `Reply-To: ${inquiry.email}`,
+      `From: ${from}`, `To: ${to}`, `Reply-To: ${inquiry.email}`,
       'Subject: Prince B Realty website enquiry', 'MIME-Version: 1.0',
       'Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: base64', '',
       Buffer.from(body).toString('base64').match(/.{1,76}/g).join('\r\n'),
