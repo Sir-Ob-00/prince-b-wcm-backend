@@ -26,7 +26,12 @@ test('Gmail refresh, configured recipient, From, Reply-To, UTF-8 MIME and token 
  assert.equal(calls[0].options.body.get('grant_type'),'refresh_token');
  const mime=Buffer.from(JSON.parse(calls[1].options.body).raw,'base64url').toString();
  assert.match(mime,/From: sender@gmail.com\r\nTo: princebrealty@gmail.com\r\nReply-To: visitor@example.com/);
- assert.match(Buffer.from(mime.split('\r\n\r\n')[1],'base64').toString(),/Visitor É/);
+ const [headers, encodedBody] = mime.split('\r\n\r\n');
+ assert.equal(headers.split('\r\n').filter(line=>line.startsWith('Reply-To:')).length,1);
+ assert.match(headers,/^Reply-To: visitor@example\.com$/m);
+ assert.match(headers,/^Content-Type: text\/plain; charset=UTF-8$/m);
+ assert.equal(Buffer.from(encodedBody,'base64').toString(),
+  `New website inquiry\n\nName: ${valid.name}\nEmail: ${valid.email}\nPhone: ${valid.phone}\n\nMessage:\n${valid.message}`);
 });
 test('token and Gmail failures never report success',async()=>{
  for(const failToken of [true,false]) {

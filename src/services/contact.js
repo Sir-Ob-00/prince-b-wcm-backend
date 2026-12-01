@@ -73,7 +73,7 @@ export function createGmailSender({ clientId, clientSecret, refreshToken, from, 
     if (missing.length) throw new ContactSendError('configuration', {missingVariables:missing});
     if (!z.email().safeParse(from).success) throw new ContactSendError('configuration', {reason:'invalid_GMAIL_FROM'});
     if (!z.email().safeParse(to).success) throw new ContactSendError('configuration', {reason:'invalid_CONTACT_EMAIL_TO'});
-    const body = `Name: ${inquiry.name}\nPhone: ${inquiry.phone}\nEmail: ${inquiry.email}\n\nMessage:\n${inquiry.message}`;
+    const body = `New website inquiry\n\nName: ${inquiry.name}\nEmail: ${inquiry.email}\nPhone: ${inquiry.phone}\n\nMessage:\n${inquiry.message}`;
     const mime = [
       `From: ${from}`, `To: ${to}`, `Reply-To: ${inquiry.email}`,
       'Subject: Prince B Realty website enquiry', 'MIME-Version: 1.0',
